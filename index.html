@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Thí nghiệm: Khám phá năng lượng hoá học</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #f0f9ff;
+        }
+        canvas {
+            background-color: #ffffff;
+            border-radius: 12px;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+        }
+        .btn {
+            transition: all 0.2s;
+        }
+        .btn:active {
+            transform: scale(0.95);
+        }
+        .tab-btn.active {
+            background-color: #2563eb;
+            color: white;
+            border-color: #2563eb;
+        }
+        .tab-btn {
+            background-color: #f3f4f6;
+            color: #4b5563;
+            border: 1px solid #e5e7eb;
+        }
+    </style>
+</head>
+<body class="h-screen flex flex-col items-center justify-center p-4">
+
+    <div class="max-w-6xl w-full bg-white rounded-xl shadow-lg overflow-hidden flex flex-col md:flex-row h-[650px]">
+        <!-- Khu vực Canvas (Game) -->
+        <div class="relative flex-1 bg-gray-50 border-r border-gray-200 flex justify-center items-center overflow-hidden">
+            <canvas id="simCanvas" width="600" height="600"></canvas>
+            
+            <!-- Zoom Nhiệt kế -->
+            <div id="zoomOverlay" class="absolute top-4 right-4 bg-white border-2 border-gray-300 rounded-full w-32 h-32 flex flex-col items-center justify-center shadow-lg overflow-hidden transition-opacity duration-300">
+                <div class="text-xs text-gray-500 mb-1">Nhiệt độ</div>
+                <div id="zoomTemp" class="text-3xl font-bold text-red-600">25°C</div>
+                <div class="w-4 h-16 bg-gray-200 rounded-full mt-1 relative border border-gray-400">
+                    <div id="zoomLiquid" class="absolute bottom-0 left-0 right-0 bg-red-500 rounded-b-full transition-all duration-100" style="height: 25%"></div>
+                </div>
+            </div>
+
+             <!-- Chú thích (Chỉ hiện ở Exp 2) -->
+             <div id="coldLabel" class="hidden absolute top-10 right-40 bg-blue-100 text-blue-800 px-3 py-1 rounded-lg border border-blue-200 shadow font-bold animate-pulse">
+                ❄️ Đang hấp thụ nhiệt (Lạnh đi)
+            </div>
+        </div>
+
+        <!-- Khu vực Điều khiển -->
+        <div class="w-full md:w-96 p-6 flex flex-col bg-white overflow-y-auto">
+            
+            <!-- Tiêu đề chính -->
+            <h2 class="text-2xl font-bold text-gray-800 mb-4 text-center">Khám phá năng lượng hoá học</h2>
+
+            <!-- Tab chuyển đổi thí nghiệm -->
+            <div class="flex gap-2 mb-6">
+                <button onclick="switchExperiment(1)" id="tab1" class="tab-btn active flex-1 py-2 rounded-lg font-semibold text-sm transition-colors">
+                    TN1: Vôi sống
+                </button>
+                <button onclick="switchExperiment(2)" id="tab2" class="tab-btn flex-1 py-2 rounded-lg font-semibold text-sm transition-colors">
+                    TN2: C sủi
+                </button>
+            </div>
+
+            <!-- Nội dung điều khiển (Dynamic) -->
+            <div id="controlsContent" class="flex-1 flex flex-col">
+                <!-- Sẽ được điền bởi JS -->
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('simCanvas');
+        const ctx = canvas.getContext('2d');
+        const zoomOverlay = document.getElementById('zoomOverlay');
+        const zoomTemp = document.getElementById('zoomTemp');
+        const zoomLiquid = document.getElementById('zoomLiquid');
+        const coldLabel = document.getElementById('coldLabel');
+        
+        let currentExp = 1;
+
+        // --- STATE QUẢN LÝ ---
+        // State cho TN1 (Vôi sống)
+        let stateExp1 = {
+            hasWater: false,
+            hasCaO: false,
+            temperature: 25.0,
+            targetTemp: 60.0,
+            waterColor: {r: 200, g: 230, b: 255, a: 0.6},
+            particles: [],
+            bubbles: [],
+            reactionProgress: 0,
+            showEq: false
+        };
+
+        // State cho TN2 (C sủi - Thu nhiệt)
+        let stateExp2 = {
+            hasWater: false,
+            hasTablet: false,
+            temperature: 25.0,
+            targetTemp: 18.0, // Nhiệt độ giảm xuống
+            tabletY: 0,
+            tabletRadius: 15,
+            bubbles: [],
+            dissolved: false,
+            showEq: false
+        };
+
+        // --- CẤU HÌNH UI HTML ---
+        const uiExp1 = `
+            <div>
+                <h1 class="text-xl font-bold text-blue-800 mb-2">TN1: Vôi sống phản ứng với nước</h1>
+                <button id="btnToggleEq1" class="mb-4 text-xs font-semibold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 py-2 px-3 rounded border border-indigo-200 transition-colors flex items-center gap-2 w-full justify-center">
+                    Xem phương trình hóa học
+                </button>
+                <div id="eqBox1" class="hidden bg-blue-50 p-3 rounded-lg border border-blue-100 mb-4 text-center">
+                    <p class="font-serif text-lg">CaO + H₂O &rarr; Ca(OH)₂</p>
+                    <p class="text-xs text-red-500 font-bold mt-1">(Phản ứng tỏa nhiệt)</p>
+                </div>
+                <div class="space-y-2 text-sm text-gray-700 mb-4">
+                    <div class="flex justify-between border-b pb-1"><span>Trạng thái:</span> <span id="st1" class="font-bold text-blue-600">Sẵn sàng</span></div>
+                    <div class="flex justify-between border-b pb-1"><span>Nhiệt độ:</span> <span id="tempDisplay" class="font-mono">25.0°C</span></div>
+                </div>
+            </div>
+            <div class="flex flex-col gap-3 mt-auto">
+                <button id="btn1_Water" class="btn bg-blue-500 hover:bg-blue-600 text-white py-3 rounded-lg font-semibold shadow">1. Thêm Nước (25mL)</button>
+                <button id="btn1_CaO" disabled class="btn bg-gray-300 text-white py-3 rounded-lg font-semibold shadow cursor-not-allowed">2. Thêm Vôi Sống (CaO)</button>
+                <button onclick="resetExp1()" class="btn border border-gray-300 hover:bg-gray-100 text-gray-700 py-2 rounded-lg mt-2">Làm lại</button>
+            </div>
+        `;
+
+        const uiExp2 = `
+            <div>
+                <h1 class="text-xl font-bold text-orange-600 mb-2">TN2: Hoà tan viên C sủi</h1>
+                <p class="text-xs text-gray-500 mb-2 italic">Phản ứng thu nhiệt (lấy nhiệt từ môi trường)</p>
+                <button id="btnToggleEq2" class="mb-4 text-xs font-semibold bg-orange-50 text-orange-700 hover:bg-orange-100 py-2 px-3 rounded border border-orange-200 transition-colors flex items-center gap-2 w-full justify-center">
+                    Xem phương trình hóa học
+                </button>
+                <div id="eqBox2" class="hidden bg-orange-50 p-3 rounded-lg border border-orange-100 mb-4 text-center text-xs">
+                    <p class="font-serif">3NaHCO₃ + C₆H₈O₇ &rarr; Na₃C₆H₅O₇ + 3CO₂↑ + 3H₂O</p>
+                    <p class="text-orange-600 font-bold mt-1">(Acid Citric + Muối Bicarbonate &rarr; Lạnh đi)</p>
+                </div>
+                <div class="space-y-2 text-sm text-gray-700 mb-4">
+                     <div class="flex justify-between border-b pb-1"><span>Trạng thái:</span> <span id="st2" class="font-bold text-orange-600">Sẵn sàng</span></div>
+                     <div class="flex justify-between border-b pb-1"><span>Nhiệt độ:</span> <span id="tempDisplay" class="font-mono">25.0°C</span></div>
+                </div>
+            </div>
+            <div class="flex flex-col gap-3 mt-auto">
+                <button id="btn2_Water" class="btn bg-blue-500 hover:bg-blue-600 text-white py-3 rounded-lg font-semibold shadow">1. Lấy cốc nước</button>
+                <button id="btn2_Tablet" disabled class="btn bg-gray-300 text-white py-3 rounded-lg font-semibold shadow cursor-not-allowed">2. Thả viên C sủi</button>
+                <button onclick="resetExp2()" class="btn border border-gray-300 hover:bg-gray-100 text-gray-700 py-2 rounded-lg mt-2">Làm lại</button>
+            </div>
+        `;
+
+        // --- MAIN LOGIC ---
+
+        function switchExperiment(id) {
+            currentExp = id;
+            const content = document.getElementById('controlsContent');
+            const tab1 = document.getElementById('tab1');
+            const tab2 = document.getElementById('tab2');
+
+            zoomOverlay.classList.remove('opacity-0');
+            coldLabel.classList.add('hidden');
+
+            if (id === 1) {
+                content.innerHTML = uiExp1;
+                tab1.classList.add('active');
+                tab2.classList.remove('active');
+                setupExp1Events();
+                updateTempDisplay();
+                updateExp1UI();
+            } else {
+                content.innerHTML = uiExp2;
+                tab1.classList.remove('active');
+                tab2.classList.add('active');
+                setupExp2Events();
+                updateTempDisplay();
+                updateExp2UI();
+            }
+        }
+
+        // --- LOGIC THÍ NGHIỆM 1 (Vôi sống) ---
+        function setupExp1Events() {
+            document.getElementById('btnToggleEq1').onclick = () => {
+                stateExp1.showEq = !stateExp1.showEq;
+                document.getElementById('eqBox1').classList.toggle('hidden', !stateExp1.showEq);
+                document.getElementById('btnToggleEq1').innerText = stateExp1.showEq ? "Ẩn phương trình" : "Xem phương trình hóa học";
+            };
+
+            const btnWater = document.getElementById('btn1_Water');
+            const btnCaO = document.getElementById('btn1_CaO');
+
+            btnWater.onclick = () => {
+                if(stateExp1.hasWater) return;
+                stateExp1.hasWater = true;
+                updateExp1UI();
+            };
+
+            btnCaO.onclick = () => {
+                if(!stateExp1.hasWater || stateExp1.hasCaO) return;
+                stateExp1.hasCaO = true;
+                // Spawn particles
+                for(let i=0; i<30; i++) {
+                    stateExp1.particles.push({
+                        x: 230 + Math.random() * 60,
+                        y: 230, r: 3 + Math.random() * 2, speed: 2 + Math.random() * 2
+                    });
+                }
+                updateExp1UI();
+            };
+        }
+
+        function updateExp1UI() {
+            const st1 = document.getElementById('st1');
+            const btnWater = document.getElementById('btn1_Water');
+            const btnCaO = document.getElementById('btn1_CaO');
+            if (!st1) return;
+
+            if (stateExp1.hasWater) {
+                st1.innerText = "Đã thêm nước";
+                btnWater.disabled = true;
+                btnWater.classList.add('bg-gray-300', 'cursor-not-allowed');
+                btnWater.classList.remove('bg-blue-500', 'hover:bg-blue-600');
+                
+                if (!stateExp1.hasCaO) {
+                    btnCaO.disabled = false;
+                    btnCaO.classList.remove('bg-gray-300', 'cursor-not-allowed');
+                    btnCaO.classList.add('bg-orange-500', 'hover:bg-orange-600');
+                }
+            }
+            if (stateExp1.hasCaO) {
+                st1.innerText = "Đang phản ứng...";
+                st1.className = "font-bold text-red-600";
+                btnCaO.disabled = true;
+                btnCaO.classList.add('bg-gray-300', 'cursor-not-allowed');
+                btnCaO.classList.remove('bg-orange-500', 'hover:bg-orange-600');
+            }
+            if (stateExp1.temperature >= 59) {
+                st1.innerText = "Hoàn tất";
+                st1.className = "font-bold text-green-600";
+            }
+        }
+
+        function resetExp1() {
+            stateExp1 = {
+                hasWater: false, hasCaO: false, temperature: 25.0, targetTemp: 60.0,
+                waterColor: {r: 200, g: 230, b: 255, a: 0.6}, particles: [], bubbles: [], reactionProgress: 0, showEq: false
+            };
+            switchExperiment(1);
+        }
+
+        function drawExp1() {
+             const bx = 240, by = 200, bw = 120, bh = 200;
+             // Draw Beaker
+             drawGenericBeaker(ctx, bx, by, bw, bh);
+
+             if (stateExp1.hasWater) {
+                let waterHeight = stateExp1.hasCaO ? 120 : 100;
+                drawGenericWater(ctx, bx, by, bw, bh, waterHeight, stateExp1.waterColor);
+                drawGenericThermometer(ctx, 300, 150, stateExp1.temperature);
+             }
+
+             // Particles & Bubbles
+             if(stateExp1.hasCaO) {
+                ctx.fillStyle = '#fff';
+                stateExp1.particles.forEach(p => {
+                    ctx.beginPath(); ctx.arc(p.x + 40, p.y + 50, p.r, 0, Math.PI*2); ctx.fill();
+                    p.y += p.speed;
+                    if(p.y > 330) { p.speed = 0; p.r *= 0.95; }
+                });
+
+                ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+                stateExp1.bubbles.forEach((b,i) => {
+                    ctx.beginPath(); ctx.arc(b.x + 40, b.y + 50, b.r, 0, Math.PI*2); ctx.stroke();
+                    b.y -= b.speed;
+                    if(b.y < 230) stateExp1.bubbles.splice(i,1);
+                });
+
+                // Update Logic
+                 if (stateExp1.temperature < stateExp1.targetTemp) {
+                    stateExp1.temperature += 0.15;
+                    if (stateExp1.reactionProgress < 100) {
+                        stateExp1.reactionProgress++;
+                        stateExp1.waterColor.r += (245 - 200) / 300;
+                        stateExp1.waterColor.g += (245 - 230) / 300;
+                        stateExp1.waterColor.b += (245 - 255) / 300;
+                        stateExp1.waterColor.a = 0.9;
+                    }
+                    if (Math.random() > 0.8) {
+                        stateExp1.bubbles.push({x: 210 + Math.random()*100, y: 340, r: 2+Math.random()*3, speed: 1+Math.random()});
+                    }
+                }
+                updateTempDisplay();
+             }
+        }
+
+        // --- LOGIC THÍ NGHIỆM 2 (C sủi - Mới) ---
+        function setupExp2Events() {
+            document.getElementById('btnToggleEq2').onclick = () => {
+                stateExp2.showEq = !stateExp2.showEq;
+                document.getElementById('eqBox2').classList.toggle('hidden', !stateExp2.showEq);
+                document.getElementById('btnToggleEq2').innerText = stateExp2.showEq ? "Ẩn phương trình" : "Xem phương trình hóa học";
+            };
+
+            const btnWater = document.getElementById('btn2_Water');
+            const btnTablet = document.getElementById('btn2_Tablet');
+
+            btnWater.onclick = () => {
+                if(stateExp2.hasWater) return;
+                stateExp2.hasWater = true;
+                updateExp2UI();
+            };
+
+            btnTablet.onclick = () => {
+                if(!stateExp2.hasWater || stateExp2.hasTablet) return;
+                stateExp2.hasTablet = true;
+                stateExp2.tabletY = 150; // Start position (above beaker)
+                updateExp2UI();
+            };
+        }
+
+        function updateExp2UI() {
+            const st2 = document.getElementById('st2');
+            const btnWater = document.getElementById('btn2_Water');
+            const btnTablet = document.getElementById('btn2_Tablet');
+            
+            if(!st2) return;
+
+            if (stateExp2.hasWater) {
+                st2.innerText = "Đã có nước";
+                btnWater.disabled = true;
+                btnWater.classList.add('bg-gray-300', 'cursor-not-allowed');
+                btnWater.classList.remove('bg-blue-500', 'hover:bg-blue-600');
+                
+                if (!stateExp2.hasTablet) {
+                    btnTablet.disabled = false;
+                    btnTablet.classList.remove('bg-gray-300', 'cursor-not-allowed');
+                    btnTablet.classList.add('bg-orange-500', 'hover:bg-orange-600');
+                }
+            }
+            if (stateExp2.hasTablet) {
+                st2.innerText = "Đang hòa tan (sủi bọt)...";
+                st2.className = "font-bold text-orange-600";
+                btnTablet.disabled = true;
+                btnTablet.classList.add('bg-gray-300', 'cursor-not-allowed');
+                btnTablet.classList.remove('bg-orange-500', 'hover:bg-orange-600');
+            }
+            if (stateExp2.temperature <= stateExp2.targetTemp + 0.5) {
+                st2.innerText = "Hoàn tất (Nước lạnh đi)";
+                st2.className = "font-bold text-blue-600";
+            }
+        }
+
+        function resetExp2() {
+            stateExp2 = {
+                hasWater: false, hasTablet: false, temperature: 25.0, targetTemp: 18.0,
+                tabletY: 0, tabletRadius: 15, bubbles: [], dissolved: false, showEq: false
+            };
+            switchExperiment(2);
+        }
+
+        function drawExp2() {
+            const bx = 240, by = 200, bw = 120, bh = 200;
+            const waterLevelY = by + bh - 100;
+            
+            // 1. Draw Beaker
+            drawGenericBeaker(ctx, bx, by, bw, bh);
+
+            // 2. Draw Water (Clean)
+            if (stateExp2.hasWater) {
+                // Color slightly yellow-ish if tablet dissolving
+                let wc = {r: 200, g: 230, b: 255, a: 0.6};
+                if (stateExp2.hasTablet && stateExp2.tabletY >= waterLevelY) {
+                    wc = {r: 255, g: 240, b: 200, a: 0.7}; // Nước cam nhạt
+                }
+                drawGenericWater(ctx, bx, by, bw, bh, 100, wc);
+                drawGenericThermometer(ctx, 300, 150, stateExp2.temperature);
+            }
+
+            // 3. Tablet Logic
+            if (stateExp2.hasTablet) {
+                const tabletX = bx + bw/2;
+                
+                // Falling physics
+                if (stateExp2.tabletY < by + bh - 20) {
+                    stateExp2.tabletY += 3;
+                }
+                
+                // Check if in water
+                if (stateExp2.tabletY > waterLevelY) {
+                    // Dissolving effect
+                    if (stateExp2.tabletRadius > 0) {
+                        stateExp2.tabletRadius -= 0.05;
+                        
+                        // Bubbles
+                        if (Math.random() > 0.3) {
+                            stateExp2.bubbles.push({
+                                x: tabletX + (Math.random()-0.5)*30,
+                                y: stateExp2.tabletY,
+                                r: 2 + Math.random() * 3,
+                                speed: 2 + Math.random()
+                            });
+                        }
+
+                        // Temp decrease (Endothermic)
+                        if (stateExp2.temperature > stateExp2.targetTemp) {
+                            stateExp2.temperature -= 0.05; // Giảm chậm
+                            coldLabel.classList.remove('hidden');
+                        } else {
+                            coldLabel.classList.add('hidden');
+                        }
+                        updateTempDisplay();
+                    } else {
+                        stateExp2.dissolved = true;
+                        coldLabel.classList.add('hidden');
+                    }
+                }
+
+                // Draw Tablet
+                if (stateExp2.tabletRadius > 0) {
+                    ctx.beginPath();
+                    ctx.fillStyle = '#f97316'; // Orange-500
+                    ctx.arc(tabletX, stateExp2.tabletY, stateExp2.tabletRadius, 0, Math.PI*2);
+                    ctx.fill();
+                    // Detail lines
+                    ctx.strokeStyle = '#ea580c';
+                    ctx.beginPath();
+                    ctx.moveTo(tabletX - stateExp2.tabletRadius/2, stateExp2.tabletY);
+                    ctx.lineTo(tabletX + stateExp2.tabletRadius/2, stateExp2.tabletY);
+                    ctx.stroke();
+                }
+            }
+
+            // 4. Bubbles (Carbon Dioxide)
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.6)';
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.3)';
+            for (let i = stateExp2.bubbles.length - 1; i >= 0; i--) {
+                let b = stateExp2.bubbles[i];
+                ctx.beginPath();
+                ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+                ctx.stroke();
+                ctx.fill();
+                b.y -= b.speed;
+                b.x += Math.sin(b.y / 10) * 0.5; // Wobble
+                
+                // Remove if surface reached
+                if (b.y < waterLevelY) {
+                    stateExp2.bubbles.splice(i, 1);
+                }
+            }
+        }
+
+        // --- SHARED DRAWING FUNCTIONS ---
+        function drawGenericBeaker(c, x, y, w, h) {
+             c.beginPath();
+             c.moveTo(x, y);
+             c.lineTo(x, y + h - 20);
+             c.quadraticCurveTo(x, y + h, x + 20, y + h);
+             c.lineTo(x + w - 20, y + h);
+             c.quadraticCurveTo(x + w, y + h, x + w, y + h - 20);
+             c.lineTo(x + w, y);
+             c.strokeStyle = '#aaa'; c.lineWidth = 3; c.stroke();
+             c.beginPath();
+             c.ellipse(x + w/2, y, w/2, 10, 0, 0, Math.PI * 2);
+             c.strokeStyle = '#888'; c.lineWidth = 2; c.stroke();
+             c.fillStyle = '#888'; c.font = '10px Arial';
+             for(let i=1; i<=4; i++) {
+                let lh = y + h - (i * 40);
+                c.fillRect(x + 10, lh, 10, 1);
+                c.fillText(i*10 + 'ml', x + 25, lh + 3);
+            }
+        }
+
+        function drawGenericWater(c, x, y, w, h, height, color) {
+            let surfaceY = y + h - height;
+            c.save();
+            c.beginPath();
+            c.moveTo(x, y); c.lineTo(x, y+h-20); c.quadraticCurveTo(x, y+h, x+20, y+h);
+            c.lineTo(x+w-20, y+h); c.quadraticCurveTo(x+w, y+h, x+w, y+h-20); c.lineTo(x+w, y);
+            c.closePath(); c.clip();
+            c.fillStyle = `rgba(${color.r}, ${color.g}, ${color.b}, ${color.a})`;
+            c.fillRect(x, surfaceY, w, height);
+            c.beginPath();
+            c.ellipse(x + w/2, surfaceY, w/2, 8, 0, 0, Math.PI * 2);
+            c.fillStyle = `rgba(${color.r + 20}, ${color.g + 20}, ${color.b + 20}, 0.8)`;
+            c.fill();
+            c.restore();
+        }
+
+        function drawGenericThermometer(c, tx, ty, temp) {
+            const tLen = 250;
+            c.fillStyle = '#e0e0e0'; c.fillRect(tx - 4, ty, 8, tLen); c.strokeRect(tx - 4, ty, 8, tLen);
+            c.beginPath(); c.arc(tx, ty + tLen, 8, 0, Math.PI * 2); c.fillStyle = '#ff0000'; c.fill(); c.stroke();
+            // Scale: 0-100 degrees map to tLen height. 
+            // In Exp1 max is 80, in Exp2 max is 40. Just use a visual scale 
+            let visualScale = currentExp === 1 ? 80 : 50; 
+            let liquidH = (temp / visualScale) * (tLen - 20);
+            c.fillStyle = '#ff0000'; c.fillRect(tx - 2, ty + tLen - liquidH, 4, liquidH);
+        }
+
+        function updateTempDisplay() {
+            let temp;
+            if (currentExp === 1) temp = stateExp1.temperature;
+            else temp = stateExp2.temperature;
+
+            const td = document.getElementById('tempDisplay');
+            if(td) td.textContent = temp.toFixed(1) + "°C";
+
+            zoomTemp.textContent = Math.round(temp) + "°C";
+            
+            // Adjust Zoom Liquid height based on context
+            // Exp1: 0-80C. Exp2: 0-40C.
+            let maxScale = currentExp === 1 ? 80 : 40;
+            let zoomH = (temp / maxScale) * 100; 
+            if (zoomH > 100) zoomH = 100;
+            zoomLiquid.style.height = `${zoomH}%`;
+        }
+
+        // Init
+        switchExperiment(1);
+        animate();
+
+        function animate() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            if (currentExp === 1) drawExp1();
+            else drawExp2();
+            requestAnimationFrame(animate);
+        }
+
+    </script>
+</body>
+</html>
